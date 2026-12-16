@@ -1,0 +1,22 @@
+[package]
+name = "haruu-core"
+version = "0.1.0"
+edition = "2024"
+authors = ["HaruuMC"]
+description = "HaruuMC Eco-Sword & Mace SMP core plugin for Pumpkin 0.3.0"
+license = "MIT OR Apache-2.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pumpkin-plugin-api = { git = "https://github.com/Pumpkin-MC/Pumpkin.git", tag = "0.3.0+26.4-26.70" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tracing = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "debuginfo"

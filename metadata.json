@@ -1,0 +1,6 @@
+{
+  "name": "Haruu-Core",
+  "description": "HaruuMC Eco-Sword & Mace SMP core plugin workspace and configuration guide (haruumc.vn).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
