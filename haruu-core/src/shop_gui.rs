@@ -4,7 +4,7 @@ use pumpkin_plugin_api::{
     commands::CommandHandler,
     common::ClickType,
     gui::Gui,
-    sounds::{Sound, SoundCategory},
+    host::sounds::{Sound, SoundCategory},
 };
 
 use crate::{
@@ -41,7 +41,7 @@ impl CommandHandler for ShopCommand {
 
 pub fn register_commands(context: &pumpkin_plugin_api::Context) -> impl std::future::Future<Output = ()> + '_ {
     async move {
-        let cmd = Command::new(&["shop".to_string()], "Mở cửa hàng HaruuMC").execute(ShopCommand);
+        let cmd = Command::new(&["shop".to_string()], crate::i18n::translate("Mở cửa hàng HaruuMC").as_str()).execute(ShopCommand);
         context.register_command(cmd, "haruu.shop".to_string()).await;
     }
 }
@@ -67,7 +67,7 @@ pub async fn open_shop_main(player: &Player) {
                 lore_lines.push(legacy(line));
             }
             lore_lines.push(legacy("&eNhấp để mở danh mục!"));
-            item.set_lore(&lore_lines).await;
+            item.set_lore(lore_lines).await;
             gui.set_item(cat.slot, item).await;
         }
     }
@@ -116,7 +116,7 @@ pub async fn open_shop_category(player: &Player, category_id: &str) {
             lore.push(legacy(&format!("&7Giá 1 cái: &a${price_str}")));
             lore.push(legacy(&format!("&7Giá 1 stack (64): &a${stack_price}")));
             lore.push(legacy("&eNhấp để chọn mua!"));
-            item.set_lore(&lore).await;
+            item.set_lore(lore).await;
             gui.set_item(entry.slot, item).await;
         }
     }
@@ -124,7 +124,7 @@ pub async fn open_shop_category(player: &Player, category_id: &str) {
     // Slot 18 (bottom-left): Red stained glass pane to go back to /shop
     let back = ItemStack::of("minecraft:red_stained_glass_pane", 1);
     back.set_custom_name(Some(legacy("&c&lQuay lại /shop"))).await;
-    back.set_lore(&[legacy("&7Bấm để trở về menu chính")]).await;
+    back.set_lore(vec![legacy("&7Bấm để trở về menu chính")]).await;
     gui.set_item(18, back).await;
 
     player.open_gui(gui).await;
@@ -156,7 +156,7 @@ pub async fn open_shop_confirm(player: &Player, category_id: &str, item_cfg: &Sh
     let preview = ItemStack::of(&item_cfg.material, 1);
     preview.set_custom_name(Some(legacy(&item_cfg.name))).await;
     preview
-        .set_lore(&[
+        .set_lore(vec![
             legacy(&format!("&7Đơn giá (1 cái): &a${unit_str}")),
             legacy(&format!("&7Giá 1 stack (64): &a${stack_str}")),
         ])
@@ -167,7 +167,7 @@ pub async fn open_shop_confirm(player: &Player, category_id: &str, item_cfg: &Sh
     let confirm = ItemStack::of("minecraft:lime_stained_glass_pane", 1);
     confirm.set_custom_name(Some(legacy("&a&lXÁC NHẬN MUA"))).await;
     confirm
-        .set_lore(&[
+        .set_lore(vec![
             legacy(&format!("&eChuột trái: &fMua &a1 cái &7(&a${unit_str}&7)")),
             legacy(&format!("&eChuột phải: &fMua &a64 cái &7(&a${stack_str}&7)")),
         ])
@@ -178,7 +178,7 @@ pub async fn open_shop_confirm(player: &Player, category_id: &str, item_cfg: &Sh
     let cancel = ItemStack::of("minecraft:red_stained_glass_pane", 1);
     cancel.set_custom_name(Some(legacy("&c&lHỦY BỎ"))).await;
     cancel
-        .set_lore(&[legacy("&7Bấm để quay lại danh mục Shop")])
+        .set_lore(vec![legacy("&7Bấm để quay lại danh mục Shop")])
         .await;
     gui.set_item(8, cancel).await;
 
@@ -246,11 +246,27 @@ pub async fn handle_shop_click(
                 return;
             }
             if slot_u32 == 6 {
+                if !item.price.is_finite() || item.price <= 0.0 {
+                    player.play_sound(Sound::EntityVillagerNo, SoundCategory::Ui, 0.8, 1.0);
+                    player.send_system_message(
+                        prefixed_message("&cGiá vật phẩm này không hợp lệ, vui lòng báo quản trị viên!"),
+                        true,
+                    );
+                    return;
+                }
                 let qty: u8 = match click_type {
                     ClickType::Right | ClickType::ShiftRight => 64,
                     _ => 1,
                 };
                 let total_cost = item.price * f64::from(qty);
+                if !total_cost.is_finite() || total_cost <= 0.0 {
+                    player.play_sound(Sound::EntityVillagerNo, SoundCategory::Ui, 0.8, 1.0);
+                    player.send_system_message(
+                        prefixed_message("&cTổng giá trị giao dịch không hợp lệ!"),
+                        true,
+                    );
+                    return;
+                }
                 let paid = with_state(|s| {
                     let bal = s.ensure_account(&uuid, &name).balance;
                     if bal < total_cost {

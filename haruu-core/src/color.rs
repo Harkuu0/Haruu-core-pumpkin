@@ -102,17 +102,13 @@ pub fn gradient_json(text: &str, bold: bool) -> String {
 /// Builds a Pumpkin `TextComponent` with the standard HaruuMC purple gradient (#7B2CBF -> #F3E8FF).
 #[must_use]
 pub fn gradient_component(text: &str, bold: bool) -> TextComponent {
-    let json_str = gradient_json(text, bold);
-    if let Ok(tc) = TextComponent::from_json(&json_str) {
-        return tc;
-    }
-    let root = TextComponent::text("");
+    let mut root = TextComponent::text("");
     for (ch, (r, g, b)) in interpolate_chars(text, GRADIENT_START, GRADIENT_END) {
         let mut buf = [0u8; 4];
         let child = TextComponent::text(ch.encode_utf8(&mut buf))
             .color_rgb(RgbColor { r, g, b })
             .bold(bold);
-        root.add_child(&child);
+        root = root.add_child(child);
     }
     root
 }
@@ -131,7 +127,8 @@ pub fn rgb_text(text: &str, rgb: (u8, u8, u8), bold: bool) -> TextComponent {
 /// Builds a `TextComponent` from legacy `&` color codes (fast helper for messages & item lore).
 #[must_use]
 pub fn legacy(input: &str) -> TextComponent {
-    TextComponent::from_legacy_string_with_code(input, '&')
+    let translated = crate::i18n::translate(input);
+    TextComponent::from_legacy_string_with_code(&translated, '&')
 }
 
 /// Standard bold `[HaruuMC]` gradient chat prefix + trailing space + body message.
@@ -140,9 +137,8 @@ pub fn prefixed_message(body: &str) -> TextComponent {
     let root = gradient_component("[HaruuMC]", true);
     let space = TextComponent::text(" ");
     let msg = legacy(body);
-    root.add_child(&space);
-    root.add_child(&msg);
-    root
+    let root = root.add_child(space);
+    root.add_child(msg)
 }
 
 /// Standard bold `HARUUMC` gradient title for Scoreboard & Tablist.
@@ -154,10 +150,9 @@ pub fn haruumc_title() -> TextComponent {
 /// Standard Tablist header (`HARUUMC` bold gradient + `\n` + `Eco-Sword & Mace SMP` in `#E9D5FF`).
 #[must_use]
 pub fn tablist_header() -> TextComponent {
-    let root = haruumc_title();
+    let root = gradient_component("HARUUMC", true);
     let newline = TextComponent::text("\n");
     let subtitle = rgb_text("Eco-Sword & Mace SMP", SUBTITLE_RGB, false);
-    root.add_child(&newline);
-    root.add_child(&subtitle);
-    root
+    let root = root.add_child(newline);
+    root.add_child(subtitle)
 }

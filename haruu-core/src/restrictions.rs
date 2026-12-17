@@ -6,20 +6,21 @@ use pumpkin_plugin_api::{
     events::{
         BlockExplodeEvent, BlockPlaceEvent, EntityDamageByEntityEvent, EntityDamageEvent,
         EntityExplodeEvent, EntityPlaceEvent, EntitySpawnEvent, EventHandler, EventRef,
-        InteractAction, PlayerChangeWorldEvent, PlayerInteractEvent, PlayerPortalEvent,
+        PlayerChangeWorldEvent, PlayerInteractEvent, PlayerPortalEvent,
         PortalCreateEvent,
     },
+    events_wit::InteractAction,
     world::BlockPos,
 };
 
-use crate::{color::prefixed_message, state::{normalize_key, with_state}};
+use crate::{color::prefixed_message, state::{matches_key, with_state}};
 
 pub fn is_op(sender: &CommandSender) -> bool {
     sender.is_console() || sender.has_permission_level(pumpkin_plugin_api::command_wit::PermissionLevel::Two)
 }
 
 pub fn is_player_op(player: &pumpkin_plugin_api::Player) -> bool {
-    use pumpkin_plugin_api::command_wit::PermissionLevel;
+    use pumpkin_plugin_api::permission::PermissionLevel;
     matches!(
         player.get_permission_level(),
         PermissionLevel::Two | PermissionLevel::Three | PermissionLevel::Four
@@ -39,7 +40,9 @@ impl CommandHandler for LockEndCommand {
         let allowed = if is_op(&sender) {
             true
         } else {
-            sender.has_permission("haruu.admin.lockend".to_string()).await
+            sender
+                .has_permission("Haruu-Core:haruu.admin.lockend".to_string())
+                .await
         };
         if !allowed {
             sender.send_error(prefixed_message("&cBạn không có quyền sử dụng lệnh này!"));
@@ -66,7 +69,7 @@ impl CommandHandler for LockEndCommand {
 
 pub fn register_commands(context: &pumpkin_plugin_api::Context) -> impl std::future::Future<Output = ()> + '_ {
     async move {
-        let lockend = Command::new(&["lockend".to_string()], "Bật/tắt khóa chiều không gian The End")
+        let lockend = Command::new(&["lockend".to_string()], crate::i18n::translate("Bật/tắt khóa chiều không gian The End").as_str())
             .execute(LockEndCommand);
         context.register_command(lockend, "haruu.admin.lockend".to_string()).await;
     }
@@ -95,25 +98,15 @@ impl EventHandler<PlayerInteractEvent> for InteractRestrictionHandler {
             return;
         }
 
-        let block_key = normalize_key(&ev.block);
-        let main_item = ev.player.get_item_in_hand(Hand::Right);
-        let off_item = ev.player.get_item_in_hand(Hand::Left);
-
-        let holding_crystal = matches_item_key(main_item.as_ref(), "minecraft:end_crystal").await
-            || matches_item_key(off_item.as_ref(), "minecraft:end_crystal").await;
-
-        if holding_crystal && (block_key == "minecraft:obsidian" || block_key == "minecraft:bedrock") {
-            ev.cancelled = true;
-            ev.player.send_system_message(
-                prefixed_message("&cEnd Crystal đã bị cấm trên HaruuMC (Eco-Sword & Mace SMP)!"),
-                true,
-            );
-            let _ = event.set(ev);
+        let crystal_base = matches_key(&ev.block, "minecraft:obsidian")
+            || matches_key(&ev.block, "minecraft:bedrock");
+        let respawn_anchor = matches_key(&ev.block, "minecraft:respawn_anchor");
+        let portal_frame = matches_key(&ev.block, "minecraft:end_portal_frame");
+        if !crystal_base && !respawn_anchor && !portal_frame {
             return;
         }
 
-        // Block charging or detonating Respawn Anchor
-        if block_key == "minecraft:respawn_anchor" {
+        if respawn_anchor {
             ev.cancelled = true;
             ev.player.send_system_message(
                 prefixed_message("&cRespawn Anchor đã bị vô hiệu hóa để chống CPvP!"),
@@ -123,20 +116,33 @@ impl EventHandler<PlayerInteractEvent> for InteractRestrictionHandler {
             return;
         }
 
+        let main_item = ev.player.get_item_in_hand(Hand::Right);
+        let off_item = ev.player.get_item_in_hand(Hand::Left);
+
+        if crystal_base
+            && (matches_item_key(main_item.as_ref(), "minecraft:end_crystal").await
+                || matches_item_key(off_item.as_ref(), "minecraft:end_crystal").await)
+        {
+            ev.cancelled = true;
+            ev.player.send_system_message(
+                prefixed_message("&cEnd Crystal đã bị cấm trên HaruuMC (Eco-Sword & Mace SMP)!"),
+                true,
+            );
+            let _ = event.set(ev);
+            return;
+        }
+
         // Lock The End: block inserting Ender Eye into End Portal Frame
-        if block_key == "minecraft:end_portal_frame" {
-            let end_locked = with_state(|s| s.config.end_locked);
-            if end_locked {
-                let holding_eye = matches_item_key(main_item.as_ref(), "minecraft:ender_eye").await
-                    || matches_item_key(off_item.as_ref(), "minecraft:ender_eye").await;
-                if holding_eye {
-                    ev.cancelled = true;
-                    ev.player.send_system_message(
-                        prefixed_message("&cThe End hiện đang bị khóa bởi quản trị viên!"),
-                        true,
-                    );
-                    let _ = event.set(ev);
-                }
+        if portal_frame && with_state(|s| s.config.end_locked) {
+            let holding_eye = matches_item_key(main_item.as_ref(), "minecraft:ender_eye").await
+                || matches_item_key(off_item.as_ref(), "minecraft:ender_eye").await;
+            if holding_eye {
+                ev.cancelled = true;
+                ev.player.send_system_message(
+                    prefixed_message("&cThe End hiện đang bị khóa bởi quản trị viên!"),
+                    true,
+                );
+                let _ = event.set(ev);
             }
         }
     }
@@ -150,8 +156,7 @@ impl EventHandler<BlockPlaceEvent> for BlockPlaceRestrictionHandler {
         if ev.cancelled {
             return;
         }
-        let placed = normalize_key(&ev.block_placed);
-        if placed == "minecraft:end_crystal" {
+        if matches_key(&ev.block_placed, "minecraft:end_crystal") {
             ev.cancelled = true;
             ev.player.send_system_message(
                 prefixed_message("&cEnd Crystal bị cấm tuyệt đối trên máy chủ!"),
@@ -170,8 +175,7 @@ impl EventHandler<EntityPlaceEvent> for EntityPlaceRestrictionHandler {
         if ev.cancelled {
             return;
         }
-        let et = normalize_key(&ev.entity_type);
-        if et == "minecraft:end_crystal" {
+        if matches_key(&ev.block_name, "minecraft:end_crystal") {
             ev.cancelled = true;
             let _ = event.set(ev);
         }
@@ -186,8 +190,7 @@ impl EventHandler<EntitySpawnEvent> for EntitySpawnRestrictionHandler {
         if ev.cancelled {
             return;
         }
-        let et = normalize_key(&ev.entity_type);
-        if et == "minecraft:end_crystal" {
+        if matches_key(&ev.entity_type, "minecraft:end_crystal") {
             ev.cancelled = true;
             let _ = event.set(ev);
         }
@@ -220,10 +223,12 @@ impl EventHandler<BlockExplodeEvent> for BlockExplodeRestrictionHandler {
             return;
         }
         // Prevent Respawn Anchor explosions in non-Nether dimensions
-        let dim = ev.target_world.get_dimension().to_lowercase();
+        let dim = ev.target_world.get_dimension();
         let pos: BlockPos = ev.block_pos;
         let block = ev.target_world.get_block(pos);
-        if normalize_key(&block.name) == "minecraft:respawn_anchor" && !dim.contains("nether") {
+        if matches_key(&block.name, "minecraft:respawn_anchor")
+            && !contains_ascii_case_insensitive(&dim, "nether")
+        {
             ev.cancelled = true;
             let _ = event.set(ev);
         }
@@ -273,7 +278,9 @@ impl EventHandler<PortalCreateEvent> for PortalCreateRestrictionHandler {
         if ev.cancelled {
             return;
         }
-        if with_state(|s| s.config.end_locked) && ev.portal_type.to_lowercase().contains("end") {
+        if with_state(|s| s.config.end_locked)
+            && contains_ascii_case_insensitive(&ev.portal_type, "end")
+        {
             ev.cancelled = true;
             let _ = event.set(ev);
         }
@@ -290,8 +297,10 @@ impl EventHandler<PlayerPortalEvent> for PlayerPortalRestrictionHandler {
         }
         let world = ev.player.get_world();
         let block = world.get_block(ev.from_pos);
-        let bname = normalize_key(&block.name);
-        if bname.contains("end_portal") || bname.contains("end_gateway") {
+        let bname = &block.name;
+        if contains_ascii_case_insensitive(bname, "end_portal")
+            || contains_ascii_case_insensitive(bname, "end_gateway")
+        {
             ev.cancelled = true;
             ev.player.send_system_message(
                 prefixed_message("&cThe End hiện đang bị khóa!"),
@@ -310,9 +319,12 @@ impl EventHandler<PlayerChangeWorldEvent> for WorldChangeRestrictionHandler {
         if ev.cancelled || !with_state(|s| s.config.end_locked) {
             return;
         }
-        let dest_dim = ev.new_world.get_dimension().to_lowercase();
-        let dest_name = ev.new_world.get_name().to_lowercase();
-        if (dest_dim.contains("the_end") || dest_name.contains("the_end")) && !is_player_op(&ev.player) {
+        let dest_dim = ev.new_world.get_dimension();
+        let dest_name = ev.new_world.get_name();
+        if (contains_ascii_case_insensitive(&dest_dim, "the_end")
+            || contains_ascii_case_insensitive(&dest_name, "the_end"))
+            && !is_player_op(&ev.player)
+        {
             ev.cancelled = true;
             ev.player.send_system_message(
                 prefixed_message("&cKhông thể vào The End vì chiều không gian này đang bị khóa!"),
@@ -323,8 +335,17 @@ impl EventHandler<PlayerChangeWorldEvent> for WorldChangeRestrictionHandler {
     }
 }
 
+fn contains_ascii_case_insensitive(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    let hay = haystack.as_bytes();
+    let nd = needle.as_bytes();
+    nd.len() <= hay.len() && hay.windows(nd.len()).any(|w| w.eq_ignore_ascii_case(nd))
+}
+
 async fn matches_item_key(stack: Option<&pumpkin_plugin_api::ItemStack>, expected: &str) -> bool {
     let Some(item) = stack else { return false };
     let key = item.get_registry_key().await;
-    normalize_key(&key) == expected
+    matches_key(&key, expected)
 }
